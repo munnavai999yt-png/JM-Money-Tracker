@@ -1,0 +1,6 @@
+{
+  "name": "JM Ledger",
+  "description": "Personal lending & transaction receipt tracker by JM Studio with due-date countdowns, automated reminders, and overdue alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

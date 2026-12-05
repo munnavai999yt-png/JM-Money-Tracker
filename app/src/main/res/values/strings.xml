@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">JM Ledger</string>
+    <string name="jm_studio_name">JM Studio</string>
+    <string name="jm_studio_tagline">Trusted Lending &amp; Receipt Suite</string>
+    <string name="jm_studio_email">jmstudio.tkg@gmail.com</string>
+    <string name="jm_studio_whatsapp">01338559236</string>
+    <string name="notification_channel_name">Repayment Reminders</string>
+    <string name="notification_channel_desc">Alerts 10 days before, 3 days before, and on the exact repayment due date.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="add_transaction">Give Money</string>
+    <string name="view_receipt">Receipt</string>
+    <string name="mark_received">Mark Received</string>
+</resources>

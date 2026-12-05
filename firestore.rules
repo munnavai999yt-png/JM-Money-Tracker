@@ -1,0 +1,197 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all unmatched paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['BKASH', 'NAGAD', 'ROCKET', 'UPAY', 'BANK', 'CASH', 'OTHER'];
+    }
+
+    function isValidLoanStatus(status) {
+      return status in ['ACTIVE', 'RECEIVED'];
+    }
+
+    function isValidLoan(data, userId) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == userId &&
+             data.receiptNumber is string &&
+             data.receiptNumber.size() >= 3 &&
+             data.receiptNumber.size() <= 40 &&
+             data.recipientName is string &&
+             data.recipientName.size() >= 1 &&
+             data.recipientName.size() <= 100 &&
+             data.recipientPhone is string &&
+             data.recipientPhone.size() >= 3 &&
+             data.recipientPhone.size() <= 30 &&
+             (data.sentAmount is int || data.sentAmount is float) &&
+             data.sentAmount > 0 &&
+             data.sentAmount <= 1000000000 &&
+             (data.expectedReceiveAmount is int || data.expectedReceiveAmount is float) &&
+             data.expectedReceiveAmount > 0 &&
+             data.expectedReceiveAmount <= 1000000000 &&
+             (data.receivedAmount is int || data.receivedAmount is float) &&
+             data.receivedAmount >= 0 &&
+             data.receivedAmount <= 1000000000 &&
+             data.paymentMethod is string &&
+             data.paymentMethod.size() <= 20 &&
+             isValidPaymentMethod(data.paymentMethod) &&
+             data.transactionRef is string &&
+             data.transactionRef.size() <= 80 &&
+             data.note is string &&
+             data.note.size() <= 500 &&
+             data.sentAtMillis is int &&
+             data.sentAtMillis > 0 &&
+             data.durationMonths is int &&
+             data.durationMonths >= 0 &&
+             data.durationMonths <= 240 &&
+             data.durationDays is int &&
+             data.durationDays >= 0 &&
+             data.durationDays <= 3650 &&
+             data.dueAtMillis is int &&
+             data.dueAtMillis > 0 &&
+             data.status is string &&
+             data.status.size() <= 20 &&
+             isValidLoanStatus(data.status) &&
+             data.receivedAtMillis is int &&
+             data.receivedAtMillis >= 0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    // --- USER-ISOLATED LOANS COLLECTION ---
+    match /users/{userId}/loans/{loanId} {
+      allow get: if isOwner(userId) && isValidId(loanId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(loanId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'receiptNumber',
+                         'recipientName',
+                         'recipientPhone',
+                         'sentAmount',
+                         'expectedReceiveAmount',
+                         'receivedAmount',
+                         'paymentMethod',
+                         'transactionRef',
+                         'note',
+                         'sentAtMillis',
+                         'durationMonths',
+                         'durationDays',
+                         'dueAtMillis',
+                         'status',
+                         'receivedAtMillis',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'receiptNumber',
+                         'recipientName',
+                         'recipientPhone',
+                         'sentAmount',
+                         'expectedReceiveAmount',
+                         'receivedAmount',
+                         'paymentMethod',
+                         'transactionRef',
+                         'note',
+                         'sentAtMillis',
+                         'durationMonths',
+                         'durationDays',
+                         'dueAtMillis',
+                         'status',
+                         'receivedAtMillis',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().receivedAmount == 0 &&
+                       incoming().receivedAtMillis == 0 &&
+                       isValidLoan(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(loanId) &&
+                       isValidLoan(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().receiptNumber == existing().receiptNumber &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Edit details of an active loan
+                         (existing().status == 'ACTIVE' &&
+                          incoming().status == 'ACTIVE' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'recipientName',
+                            'recipientPhone',
+                            'sentAmount',
+                            'expectedReceiveAmount',
+                            'paymentMethod',
+                            'transactionRef',
+                            'note',
+                            'sentAtMillis',
+                            'durationMonths',
+                            'durationDays',
+                            'dueAtMillis',
+                            'updatedAt'
+                          ])) ||
+                         // Action 2: Confirm loan as received
+                         (existing().status == 'ACTIVE' &&
+                          incoming().status == 'RECEIVED' &&
+                          incoming().receivedAmount > 0 &&
+                          incoming().receivedAtMillis > 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status',
+                            'receivedAmount',
+                            'receivedAtMillis',
+                            'note',
+                            'updatedAt'
+                          ])) ||
+                         // Action 3: Reopen a settled loan if marked received by mistake
+                         (existing().status == 'RECEIVED' &&
+                          incoming().status == 'ACTIVE' &&
+                          incoming().receivedAmount == 0 &&
+                          incoming().receivedAtMillis == 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status',
+                            'receivedAmount',
+                            'receivedAtMillis',
+                            'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(loanId);
+    }
+  }
+}
